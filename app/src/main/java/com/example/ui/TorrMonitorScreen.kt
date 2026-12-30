@@ -23,7 +23,10 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -63,15 +66,19 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -98,6 +105,7 @@ import com.example.ui.theme.HeroReadoutTextStyle
 import com.example.ui.theme.LocalPlotColors
 import com.example.ui.theme.MonoNumericStyle
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 @Composable
@@ -154,6 +162,7 @@ fun TorrMonitorRoute(
     onRefresh = viewModel::refreshNow,
     onToggleAutoRefresh = viewModel::toggleAutoRefresh,
     onSelectWindow = viewModel::selectWindow,
+    onViewField = viewModel::viewField,
   )
 }
 
@@ -169,6 +178,7 @@ fun TorrMonitorAppShell(
   onRefresh: () -> Unit,
   onToggleAutoRefresh: () -> Unit,
   onSelectWindow: (SampleWindow) -> Unit,
+  onViewField: (Int) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -236,6 +246,7 @@ fun TorrMonitorAppShell(
           onRefresh = onRefresh,
           onToggleAutoRefresh = onToggleAutoRefresh,
           onSelectWindow = onSelectWindow,
+          onViewField = onViewField,
         )
       }
     } else {
@@ -262,6 +273,7 @@ fun TorrMonitorAppShell(
           onRefresh = onRefresh,
           onToggleAutoRefresh = onToggleAutoRefresh,
           onSelectWindow = onSelectWindow,
+          onViewField = onViewField,
         )
       }
     }
@@ -327,9 +339,11 @@ fun TorrMonitorScreen(
   onRefresh: () -> Unit,
   onToggleAutoRefresh: () -> Unit,
   onSelectWindow: (SampleWindow) -> Unit,
+  onViewField: (Int) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val activeMonitor = uiState.activeMonitor
+  val shownMonitor = uiState.shownMonitor
   var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
   LaunchedEffect(uiState.snapshot?.latestPoint?.timestampMillis) {
     while (true) {
@@ -511,7 +525,7 @@ fun TorrMonitorScreen(
             onAddMonitorClick = onAddMonitorClick,
             modifier = Modifier.fillMaxSize(),
           )
-        } else if (activeMonitor == null || (uiState.isLoading && uiState.snapshot == null)) {
+        } else if (activeMonitor == null || shownMonitor == null || (uiState.isLoading && uiState.snapshot == null)) {
           LoadingMonitorState(
             channelId = activeMonitor?.channelId,
             modifier = Modifier.fillMaxSize(),
@@ -523,14 +537,16 @@ fun TorrMonitorScreen(
           ) {
             HeroReadoutCard(
               monitor = activeMonitor,
+              shownMonitor = shownMonitor,
               snapshot = uiState.snapshot,
               nowMillis = nowMillis,
               onAlertClick = onAlertSettingsClick,
+              onViewField = onViewField,
               modifier = Modifier.weight(0.42f).fillMaxHeight(),
             )
             PlotVsTimeCard(
-              monitor = activeMonitor,
-              snapshot = uiState.snapshot,
+              monitor = shownMonitor,
+              snapshot = uiState.snapshot?.forField(shownMonitor.fieldNumber),
               selectedWindow = uiState.selectedWindow,
               onSelectWindow = onSelectWindow,
               modifier = Modifier.weight(0.58f).fillMaxHeight(),
@@ -547,14 +563,16 @@ fun TorrMonitorScreen(
           ) {
             HeroReadoutCard(
               monitor = activeMonitor,
+              shownMonitor = shownMonitor,
               snapshot = uiState.snapshot,
               nowMillis = nowMillis,
               onAlertClick = onAlertSettingsClick,
+              onViewField = onViewField,
               modifier = Modifier.fillMaxWidth(),
             )
             PlotVsTimeCard(
-              monitor = activeMonitor,
-              snapshot = uiState.snapshot,
+              monitor = shownMonitor,
+              snapshot = uiState.snapshot?.forField(shownMonitor.fieldNumber),
               selectedWindow = uiState.selectedWindow,
               onSelectWindow = onSelectWindow,
               modifier =
@@ -571,13 +589,103 @@ fun TorrMonitorScreen(
   }
 }
 
+/** The big number. Swiping sideways slides through the channel's fields. */
 @Composable
 private fun HeroReadoutCard(
+  monitor: MonitorConfig,
+  shownMonitor: MonitorConfig,
+  snapshot: ChannelSnapshot?,
+  nowMillis: Long,
+  onAlertClick: () -> Unit,
+  onViewField: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val fields = snapshot?.fieldNumbers ?: listOf(monitor.fieldNumber)
+  Surface(
+    modifier = modifier,
+    shape = RoundedCornerShape(24.dp),
+    color = MaterialTheme.colorScheme.surfaceContainerLow,
+    border =
+      BorderStroke(
+        width = 1.dp,
+        color = LocalPlotColors.current.cardBorder,
+      ),
+  ) {
+    key(monitor.id) {
+      val pagerState =
+        rememberPagerState(
+          initialPage = fields.indexOf(shownMonitor.fieldNumber).coerceAtLeast(0),
+        ) {
+          fields.size
+        }
+      val currentFields by rememberUpdatedState(fields)
+      val currentOnViewField by rememberUpdatedState(onViewField)
+      LaunchedEffect(pagerState) {
+        // Only once the slide has come to rest: redrawing the plot mid-swipe would make it stutter.
+        snapshotFlow { pagerState.settledPage }
+          .drop(1)
+          .collect { page -> currentFields.getOrNull(page)?.let(currentOnViewField) }
+      }
+
+      Column(modifier = Modifier.fillMaxWidth()) {
+        HorizontalPager(
+          state = pagerState,
+          beyondViewportPageCount = 1, // the neighbours are drawn before the finger moves
+          key = { page -> fields.getOrElse(page) { -page } },
+          modifier = Modifier.fillMaxWidth().testTag("hero_field_pager"),
+        ) { page ->
+          val field = fields.getOrElse(page) { monitor.fieldNumber }
+          HeroReadoutPage(
+            monitor =
+              if (field == monitor.fieldNumber) {
+                monitor
+              } else {
+                monitor.copy(fieldNumber = field, alertEnabled = false)
+              },
+            snapshot = snapshot?.forField(field),
+            nowMillis = nowMillis,
+            onAlertClick = onAlertClick,
+            reserveAlertSpace = monitor.hasActiveAlert,
+            tagSuffix = if (page == pagerState.currentPage) "" else "_field_$field",
+          )
+        }
+        if (fields.size > 1) {
+          Row(
+            modifier =
+              Modifier.fillMaxWidth().padding(bottom = 12.dp).testTag("hero_field_dots"),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+          ) {
+            fields.indices.forEach { index ->
+              Box(
+                modifier =
+                  Modifier.size(6.dp)
+                    .background(
+                      color =
+                        if (index == pagerState.currentPage) {
+                          MaterialTheme.colorScheme.primary
+                        } else {
+                          MaterialTheme.colorScheme.outlineVariant
+                        },
+                      shape = CircleShape,
+                    ),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** Every page has the same height, whatever it shows, so nothing below moves during a swipe. */
+@Composable
+private fun HeroReadoutPage(
   monitor: MonitorConfig,
   snapshot: ChannelSnapshot?,
   nowMillis: Long,
   onAlertClick: () -> Unit,
-  modifier: Modifier = Modifier,
+  reserveAlertSpace: Boolean,
+  tagSuffix: String,
 ) {
   val latest = snapshot?.latestPoint
   val scientificParts =
@@ -585,8 +693,18 @@ private fun HeroReadoutCard(
       latest?.let { ScientificFormatter.decompose(it.scaledValue, decimals = 2) }
     }
   val multiplierLabel = remember(monitor.multiplier) { ThingSpeakParser.formatMultiplierCompact(monitor.multiplier) }
+  val fieldName = snapshot?.fieldLabel?.takeIf { it != "Field ${monitor.fieldNumber}" }
   val subtitleText =
-    if (monitor.multiplier == 1.0) {
+    if (fieldName != null && monitor.multiplier == 1.0) {
+      stringResource(R.string.field_named_subtitle, fieldName, monitor.fieldNumber)
+    } else if (fieldName != null) {
+      stringResource(
+        R.string.field_named_scaled_subtitle,
+        fieldName,
+        monitor.fieldNumber,
+        multiplierLabel,
+      )
+    } else if (monitor.multiplier == 1.0) {
       stringResource(R.string.field_only_subtitle, monitor.fieldNumber)
     } else {
       stringResource(R.string.field_scaled_subtitle, monitor.fieldNumber, multiplierLabel)
@@ -602,190 +720,193 @@ private fun HeroReadoutCard(
       }
     }
 
-  Surface(
-    modifier = modifier,
-    shape = RoundedCornerShape(24.dp),
-    color = MaterialTheme.colorScheme.surfaceContainerLow,
-    border =
-      BorderStroke(
-        width = 1.dp,
-        color = LocalPlotColors.current.cardBorder,
-      ),
+  Column(
+    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+    verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = subtitleText,
-          style = MaterialTheme.typography.labelLarge,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        when (snapshot?.liveStatus) {
-          LiveStatus.LIVE ->
-            Text(
-              text = stringResource(R.string.live_badge),
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-              color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.testTag("live_badge"),
-            )
-          LiveStatus.WRONG_PASSWORD ->
-            Text(
-              text = stringResource(R.string.live_wrong_password),
-              style = MaterialTheme.typography.labelLarge,
-              color = MaterialTheme.colorScheme.error,
-              modifier = Modifier.testTag("live_wrong_password"),
-            )
-          else -> Unit
-        }
+      Text(
+        text = subtitleText,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f),
+      )
+      when (snapshot?.liveStatus) {
+        LiveStatus.LIVE ->
+          Text(
+            text = stringResource(R.string.live_badge),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.testTag("live_badge$tagSuffix"),
+          )
+        LiveStatus.WRONG_PASSWORD ->
+          Text(
+            text = stringResource(R.string.live_wrong_password),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.testTag("live_wrong_password$tagSuffix"),
+          )
+        else -> Unit
       }
+    }
 
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalAlignment = Alignment.Start,
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      val displayString =
+        scientificParts?.mantissaText ?: stringResource(R.string.no_reading_placeholder)
+      val dynamicFontSize =
+        when {
+          displayString.length <= 5 -> 64.sp
+          displayString.length <= 7 -> 52.sp
+          else -> 42.sp
+        }
+
+      val numberHeight = with(LocalDensity.current) { (64.sp * 1.05f).toDp() }
+      Box(
+        modifier = Modifier.heightIn(min = numberHeight),
+        contentAlignment = Alignment.CenterStart,
       ) {
-        val displayString =
-          scientificParts?.mantissaText ?: stringResource(R.string.no_reading_placeholder)
-        val dynamicFontSize =
-          when {
-            displayString.length <= 5 -> 64.sp
-            displayString.length <= 7 -> 52.sp
-            else -> 42.sp
-          }
-
         Text(
           text = displayString,
           style = HeroReadoutTextStyle.copy(fontSize = dynamicFontSize, lineHeight = dynamicFontSize * 1.05f),
           color = MaterialTheme.colorScheme.onSurface,
           maxLines = 1,
           softWrap = false,
-          modifier = Modifier.testTag("hero_value_text"),
+          modifier = Modifier.testTag("hero_value_text$tagSuffix"),
         )
+      }
 
-        val alertThreshold = monitor.alertThreshold
-        val isBelowAlert =
-          monitor.hasActiveAlert &&
-            alertThreshold != null &&
-            latest != null &&
-            latest.scaledValue < alertThreshold
+      val alertThreshold = monitor.alertThreshold
+      val isBelowAlert =
+        monitor.hasActiveAlert &&
+          alertThreshold != null &&
+          latest != null &&
+          latest.scaledValue < alertThreshold
 
-        Row(
-          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          if (dynamicUnitBadge.isNotEmpty()) {
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = MaterialTheme.colorScheme.primaryContainer,
-              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-              border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-            ) {
-              Text(
-                text = dynamicUnitBadge,
-                style =
-                  MonoNumericStyle.copy(
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                  ),
-                modifier =
-                  Modifier.padding(horizontal = 11.dp, vertical = 5.dp).testTag("hero_unit_text"),
-              )
-            }
+      // Scrolls only when the badges do not fit; otherwise it would take swipes from the pager.
+      val badgeScroll = rememberScrollState()
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .heightIn(min = if (reserveAlertSpace) 48.dp else 32.dp)
+            .horizontalScroll(badgeScroll, enabled = badgeScroll.maxValue in 1 until Int.MAX_VALUE),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        if (dynamicUnitBadge.isNotEmpty()) {
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+          ) {
+            Text(
+              text = dynamicUnitBadge,
+              style =
+                MonoNumericStyle.copy(
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.SemiBold,
+                ),
+              modifier =
+                Modifier.padding(horizontal = 11.dp, vertical = 5.dp).testTag("hero_unit_text$tagSuffix"),
+            )
           }
+        }
 
-          if (monitor.hasActiveAlert && alertThreshold != null) {
-            val annotatedThreshold = ScientificFormatter.annotatedCompact(alertThreshold, trimmedUnit)
-            val alertPrefix =
-              stringResource(
-                if (isBelowAlert) {
-                  R.string.hero_alert_triggered_format
-                } else {
-                  R.string.hero_alert_armed_format
-                },
-                "",
-              ).trim()
-            val alertBadgeText =
-              remember(alertPrefix, annotatedThreshold) {
-                buildAnnotatedString {
-                  append(alertPrefix)
-                  if (alertPrefix.isNotEmpty()) append(' ')
-                  append(annotatedThreshold)
-                }
+        if (monitor.hasActiveAlert && alertThreshold != null) {
+          val annotatedThreshold = ScientificFormatter.annotatedCompact(alertThreshold, trimmedUnit)
+          val alertPrefix =
+            stringResource(
+              if (isBelowAlert) {
+                R.string.hero_alert_triggered_format
+              } else {
+                R.string.hero_alert_armed_format
+              },
+              "",
+            ).trim()
+          val alertBadgeText =
+            remember(alertPrefix, annotatedThreshold) {
+              buildAnnotatedString {
+                append(alertPrefix)
+                if (alertPrefix.isNotEmpty()) append(' ')
+                append(annotatedThreshold)
               }
-            Surface(
-              onClick = onAlertClick,
-              shape = RoundedCornerShape(10.dp),
-              color =
-                if (isBelowAlert) {
-                  MaterialTheme.colorScheme.errorContainer
-                } else {
-                  MaterialTheme.colorScheme.tertiaryContainer
-                },
-              contentColor =
-                if (isBelowAlert) {
-                  MaterialTheme.colorScheme.onErrorContainer
-                } else {
-                  MaterialTheme.colorScheme.onTertiaryContainer
-                },
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("hero_alert_pill"),
+            }
+          Surface(
+            onClick = onAlertClick,
+            shape = RoundedCornerShape(10.dp),
+            color =
+              if (isBelowAlert) {
+                MaterialTheme.colorScheme.errorContainer
+              } else {
+                MaterialTheme.colorScheme.tertiaryContainer
+              },
+            contentColor =
+              if (isBelowAlert) {
+                MaterialTheme.colorScheme.onErrorContainer
+              } else {
+                MaterialTheme.colorScheme.onTertiaryContainer
+              },
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("hero_alert_pill"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-              ) {
-                Icon(
-                  imageVector =
-                    if (isBelowAlert) {
-                      Icons.Filled.NotificationsActive
-                    } else {
-                      Icons.Outlined.NotificationsActive
-                    },
-                  contentDescription = null,
-                  tint =
-                    if (isBelowAlert) {
-                      MaterialTheme.colorScheme.onErrorContainer
-                    } else {
-                      MaterialTheme.colorScheme.tertiary
-                    },
-                  modifier = Modifier.size(15.dp),
-                )
-                Text(
-                  text = alertBadgeText,
-                  style = MonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
-                )
-              }
+              Icon(
+                imageVector =
+                  if (isBelowAlert) {
+                    Icons.Filled.NotificationsActive
+                  } else {
+                    Icons.Outlined.NotificationsActive
+                  },
+                contentDescription = null,
+                tint =
+                  if (isBelowAlert) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                  } else {
+                    MaterialTheme.colorScheme.tertiary
+                  },
+                modifier = Modifier.size(15.dp),
+              )
+              Text(
+                text = alertBadgeText,
+                style = MonoNumericStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
             }
           }
         }
       }
-
-      val timestampLine =
-        if (latest != null) {
-          val exact = ThingSpeakParser.formatExactTimestamp(latest.timestampMillis, nowMillis)
-          val relative = formatRelativeAge(latest.timestampMillis, nowMillis)
-          "${stringResource(R.string.updated_at_format, exact)} · $relative"
-        } else {
-          stringResource(R.string.empty_feed_title, monitor.fieldNumber)
-        }
-
-      Text(
-        text = timestampLine,
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-      )
     }
+
+    val timestampLine =
+      if (latest != null) {
+        val exact = ThingSpeakParser.formatExactTimestamp(latest.timestampMillis, nowMillis)
+        val relative = formatRelativeAge(latest.timestampMillis, nowMillis)
+        "${stringResource(R.string.updated_at_format, exact)} · $relative"
+      } else {
+        stringResource(R.string.empty_feed_title, monitor.fieldNumber)
+      }
+
+    Text(
+      text = timestampLine,
+      style = MaterialTheme.typography.bodyMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
   }
 }
 
@@ -807,13 +928,13 @@ private fun PlotVsTimeCard(
       else -> YAxisMode.LINEAR_PRESSURE
     }
 
-  // Viewport is keyed ONLY by monitor + sample window — Smooth, Derivative, and Log Y preserve zoom!
-  var viewport by remember(monitor.id, selectedWindow) { mutableStateOf<DataViewport?>(null) }
+  // Viewport is keyed ONLY by monitor, field and sample window — Smooth, Derivative, and Log Y preserve zoom!
+  var viewport by remember(monitor.id, monitor.fieldNumber, selectedWindow) { mutableStateOf<DataViewport?>(null) }
   var savedPressureY by
-    remember(monitor.id, selectedWindow) {
+    remember(monitor.id, monitor.fieldNumber, selectedWindow) {
       mutableStateOf<SavedPressureYState?>(null)
     }
-  var lastDataBounds by remember(monitor.id, selectedWindow) { mutableStateOf<Pair<Long, Long>?>(null) }
+  var lastDataBounds by remember(monitor.id, monitor.fieldNumber, selectedWindow) { mutableStateOf<Pair<Long, Long>?>(null) }
 
   val rawPoints = snapshot?.points.orEmpty()
   val displayedSegments =

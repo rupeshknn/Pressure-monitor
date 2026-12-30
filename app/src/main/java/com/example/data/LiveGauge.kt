@@ -16,13 +16,16 @@ import okhttp3.Request
 object LiveGauge {
   const val POLL_INTERVAL_MS = 1_000L
 
-  /** Which gauge the logger writes to each ThingSpeak field, and the factor from Torr. */
-  private val gaugeByField =
-    mapOf(1 to ("IG1" to 1.0), 2 to ("IG1" to 1e9), 3 to ("PG1" to 1.0), 4 to ("PG2" to 1.0))
+  /** Which gauge the logger writes to each ThingSpeak field, in Torr. */
+  private val gaugeByField = mapOf(1 to "IG1", 2 to "PG1", 3 to "PG2")
 
   private val addressInStatus = Regex("""\blive=(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})\b""")
 
-  fun gaugeForField(fieldNumber: Int): Pair<String, Double>? = gaugeByField[fieldNumber]
+  fun gaugeForField(fieldNumber: Int): String? = gaugeByField[fieldNumber]
+
+  /** The fields that [gauges] can fill, each with its gauge's position in that list. */
+  fun columnByField(gauges: List<String>): Map<Int, Int> =
+    gaugeByField.mapValues { gauges.indexOf(it.value) }.filterValues { it >= 0 }
 
   /**
    * Finds "live=host:port" in a ThingSpeak status text. Only private network addresses count, so

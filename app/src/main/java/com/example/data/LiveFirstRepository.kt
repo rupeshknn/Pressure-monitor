@@ -72,9 +72,9 @@ class LiveFirstRepository(
     private val window: Int,
     private val cloudSnapshot: ChannelSnapshot,
   ) {
-    private var run: String? = null
+    private var loggerRun: String? = null
     private var lastSample = 0L
-    private var points: List<PressurePoint> = emptyList()
+    private var pointsByField: Map<Int, List<PressurePoint>> = emptyMap()
 
     fun covers(other: MonitorConfig, results: Int): Boolean =
       results <= window &&
@@ -87,47 +87,68 @@ class LiveFirstRepository(
 
     suspend fun poll(results: Int): ChannelSnapshot {
       var reply = live.readingsAfter(address, monitor.livePassword, lastSample)
-      if (run != null && reply.run != run) {
+      if (loggerRun != null && reply.run != loggerRun) {
         // The logger restarted and counts from 1 again.
         reply = live.readingsAfter(address, monitor.livePassword, 0L)
       }
-      val fresh = toPoints(reply)
-      val merged =
-        if (run == null) {
-          // ThingSpeak times are cut to whole seconds, hence the 1 s margin against duplicates.
-          val firstLive = fresh.firstOrNull()?.timestampMillis ?: Long.MAX_VALUE
-          cloudSnapshot.points.filter { it.timestampMillis < firstLive - 1_000L } + fresh
-        } else {
-          val newest = points.lastOrNull()?.timestampMillis ?: Long.MIN_VALUE
-          points + fresh.filter { it.timestampMillis > newest }
+      val columns = LiveGauge.columnByField(reply.gauges)
+      if (monitor.fieldNumber !in columns) {
+        throw IOException("The gauge PC does not report field ${monitor.fieldNumber}.")
+      }
+      pointsByField =
+        columns.mapValues { (field, column) ->
+          merge(field, toPoints(reply, column)).takeLast(window)
         }
-      points = merged.takeLast(window)
-      if (reply.run != run) lastSample = 0L
-      run = reply.run
+      if (reply.run != loggerRun) lastSample = 0L
+      loggerRun = reply.run
       lastSample = reply.samples.lastOrNull()?.firstOrNull()?.toLong() ?: lastSample
 
+      val cloudFields = cloudSnapshot.fields.associateBy { it.fieldNumber }
+      val fields =
+        (cloudFields.keys + columns.keys).sorted().map { number ->
+          FieldSeries(
+            fieldNumber = number,
+            label =
+              cloudFields[number]?.label ?: LiveGauge.gaugeForField(number) ?: "Field $number",
+            points = (pointsByField[number] ?: cloudPoints(number)).takeLast(results),
+          )
+        }
+      val ownPoints = fields.first { it.fieldNumber == monitor.fieldNumber }.points
       return cloudSnapshot.copy(
-        latestPoint = points.lastOrNull(),
-        points = points.takeLast(results),
+        latestPoint = ownPoints.lastOrNull(),
+        points = ownPoints,
+        fields = fields,
         fetchedAtMillis = System.currentTimeMillis(),
         liveStatus = LiveStatus.LIVE,
       )
     }
 
-    private fun toPoints(reply: LiveReadings): List<PressurePoint> {
-      val (gauge, factor) = checkNotNull(LiveGauge.gaugeForField(monitor.fieldNumber))
-      val column = reply.gauges.indexOf(gauge)
-      if (column < 0) throw IOException("The gauge PC does not report $gauge.")
-      return reply.samples.mapNotNull { sample ->
+    private fun cloudPoints(field: Int): List<PressurePoint> =
+      cloudSnapshot.fields.firstOrNull { it.fieldNumber == field }?.points.orEmpty()
+
+    /** Adds [fresh] to the field's points, which start out as the older ones from ThingSpeak. */
+    private fun merge(field: Int, fresh: List<PressurePoint>): List<PressurePoint> {
+      val known =
+        pointsByField[field]
+          ?: run {
+            // ThingSpeak times are cut to whole seconds, hence the 1 s margin against duplicates.
+            val firstLive = fresh.firstOrNull()?.timestampMillis ?: Long.MAX_VALUE
+            cloudPoints(field).filter { it.timestampMillis < firstLive - 1_000L }
+          }
+      val newest = known.lastOrNull()?.timestampMillis ?: Long.MIN_VALUE
+      return known + fresh.filter { it.timestampMillis > newest }
+    }
+
+    private fun toPoints(reply: LiveReadings, column: Int): List<PressurePoint> =
+      reply.samples.mapNotNull { sample ->
         val seconds = sample.getOrNull(1) ?: return@mapNotNull null
         val torr = sample.getOrNull(2 + column) ?: return@mapNotNull null
         val (raw, scaled) =
-          ThingSpeakParser.parseFieldScaled((torr * factor).toString(), monitor.multiplier)
+          ThingSpeakParser.parseFieldScaled(torr.toString(), monitor.multiplier)
             ?: return@mapNotNull null
         val timestamp = (seconds * 1000.0).roundToLong()
         // The time doubles as the id: sample numbers could clash with ThingSpeak entry ids.
         PressurePoint(timestamp, timestamp, raw, scaled)
       }
-    }
   }
 }

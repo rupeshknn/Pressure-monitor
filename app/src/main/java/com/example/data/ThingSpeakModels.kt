@@ -76,6 +76,13 @@ enum class LiveStatus {
   WRONG_PASSWORD,
 }
 
+/** One of the channel's fields, in the monitor's units. */
+data class FieldSeries(
+  val fieldNumber: Int,
+  val label: String,
+  val points: List<PressurePoint>,
+)
+
 data class ChannelSnapshot(
   val monitorId: Long,
   val channelId: Long,
@@ -90,4 +97,21 @@ data class ChannelSnapshot(
   /** host:port of the gauge PC, when the channel's status text gives one. */
   val liveAddress: String? = null,
   val liveStatus: LiveStatus = LiveStatus.OFF,
-)
+  /** Every field of the channel, this one included, so the others can be shown without a request. */
+  val fields: List<FieldSeries> = emptyList(),
+) {
+  val fieldNumbers: List<Int>
+    get() = fields.map { it.fieldNumber }.ifEmpty { listOf(fieldNumber) }
+
+  /** The same moment seen through another field; this field again if the channel lacks that one. */
+  fun forField(number: Int): ChannelSnapshot {
+    if (number == fieldNumber) return this
+    val series = fields.firstOrNull { it.fieldNumber == number } ?: return this
+    return copy(
+      fieldNumber = number,
+      fieldLabel = series.label,
+      latestPoint = series.points.lastOrNull(),
+      points = series.points,
+    )
+  }
+}

@@ -66,45 +66,56 @@ object ThingSpeakParser {
       )
     val channelName =
       response.channel?.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Channel ${monitor.channelId}"
-    val fieldLabel =
-      response.channel?.fieldLabel(fieldNumber)?.trim()?.takeIf { it.isNotEmpty() }
-        ?: "Field $fieldNumber"
-
-    val parsedPoints =
-      response.feeds
-        .orEmpty()
-        .mapIndexedNotNull { index, feed ->
-          val (raw, scaled) =
-            parseFieldScaled(feed.fieldValue(fieldNumber), monitor.multiplier)
-              ?: return@mapIndexedNotNull null
-          val timestamp = parseIso8601UtcMillis(feed.createdAt) ?: return@mapIndexedNotNull null
-          val entryId = feed.entryId ?: index.toLong()
-          PressurePoint(
-            entryId = entryId,
-            timestampMillis = timestamp,
-            rawValue = raw,
-            scaledValue = scaled,
-          )
-        }
-        .sortedWith(compareBy<PressurePoint> { it.timestampMillis }.thenBy { it.entryId })
+    val feeds = response.feeds.orEmpty()
+    val timestamps = feeds.map { parseIso8601UtcMillis(it.createdAt) }
+    val fields =
+      (ThingSpeakConfig.MIN_FIELD_NUMBER..ThingSpeakConfig.MAX_FIELD_NUMBER).mapNotNull { number ->
+        val label = response.channel?.fieldLabel(number)?.trim()?.takeIf { it.isNotEmpty() }
+        // ThingSpeak names only the fields that are switched on.
+        if (label == null && number != fieldNumber) return@mapNotNull null
+        FieldSeries(number, label ?: "Field $number", parsePoints(feeds, timestamps, monitor, number))
+      }
+    val ownField = fields.first { it.fieldNumber == fieldNumber }
 
     return ChannelSnapshot(
       monitorId = monitor.id,
       channelId = response.channel?.id ?: monitor.channelId,
       channelName = channelName,
       fieldNumber = fieldNumber,
-      fieldLabel = fieldLabel,
+      fieldLabel = ownField.label,
       multiplier = monitor.multiplier,
       unitLabel = monitor.unitLabel.trim(),
-      latestPoint = parsedPoints.lastOrNull(),
-      points = parsedPoints,
+      latestPoint = ownField.points.lastOrNull(),
+      points = ownField.points,
       fetchedAtMillis = fetchedAtMillis,
       liveAddress =
         LiveGauge.addressFromStatus(
           response.feeds?.lastOrNull { !it.status.isNullOrBlank() }?.status,
         ),
+      fields = fields,
     )
   }
+
+  private fun parsePoints(
+    feeds: List<ThingSpeakFeedDto>,
+    timestamps: List<Long?>,
+    monitor: MonitorConfig,
+    fieldNumber: Int,
+  ): List<PressurePoint> =
+    feeds
+      .mapIndexedNotNull { index, feed ->
+        val (raw, scaled) =
+          parseFieldScaled(feed.fieldValue(fieldNumber), monitor.multiplier)
+            ?: return@mapIndexedNotNull null
+        val timestamp = timestamps[index] ?: return@mapIndexedNotNull null
+        PressurePoint(
+          entryId = feed.entryId ?: index.toLong(),
+          timestampMillis = timestamp,
+          rawValue = raw,
+          scaledValue = scaled,
+        )
+      }
+      .sortedWith(compareBy<PressurePoint> { it.timestampMillis }.thenBy { it.entryId })
 
   fun formatMultiplierCompact(multiplier: Double): String {
     if (multiplier == 1.0) return "1"

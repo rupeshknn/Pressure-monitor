@@ -37,12 +37,26 @@ data class MonitorUiState(
   val isLoading: Boolean = true,
   val isRefreshing: Boolean = false,
   val snapshot: ChannelSnapshot? = null,
+  /** The field swiped to on the number card; null = the monitor's own. Never saved. */
+  val viewedField: Int? = null,
   val selectedWindow: SampleWindow = SampleWindow.LAST_60,
   val isAutoRefreshEnabled: Boolean = true,
   val errorMessage: String? = null,
 ) {
   val activeMonitor: MonitorConfig?
     get() = monitors.firstOrNull { it.id == activeMonitorId }
+
+  /** The active monitor as shown: another field after a swipe, without the own field's alert. */
+  val shownMonitor: MonitorConfig?
+    get() {
+      val monitor = activeMonitor ?: return null
+      val field = viewedField?.takeIf { it in snapshot?.fieldNumbers.orEmpty() }
+      return if (field == null || field == monitor.fieldNumber) {
+        monitor
+      } else {
+        monitor.copy(fieldNumber = field, alertEnabled = false)
+      }
+    }
 
   val isLive: Boolean
     get() = snapshot?.liveStatus == LiveStatus.LIVE
@@ -138,6 +152,7 @@ class MonitorViewModel(
         isStoreReady = true,
         isLoading = if (switchedChannelOrField) true else state.isLoading,
         snapshot = if (switchedChannelOrField) null else state.snapshot,
+        viewedField = if (switchedChannelOrField) null else state.viewedField,
         errorMessage = if (monitorChanged) null else state.errorMessage,
       )
     }
@@ -163,10 +178,16 @@ class MonitorViewModel(
         isLoading = true,
         isRefreshing = false,
         snapshot = null,
+        viewedField = null,
         errorMessage = null,
       )
     }
     fetchForMonitor(target)
+  }
+
+  /** Shows another field of the active monitor's channel. Alerts stay with the monitor's own field. */
+  fun viewField(fieldNumber: Int) {
+    _uiState.update { it.copy(viewedField = fieldNumber) }
   }
 
   fun addMonitor(

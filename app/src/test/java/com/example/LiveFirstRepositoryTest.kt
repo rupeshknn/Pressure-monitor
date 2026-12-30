@@ -30,7 +30,7 @@ private const val START = 1_700_000_000L // 2023-11-14T22:13:20Z
 
 class LiveFirstRepositoryTest {
   private val monitor =
-    MonitorConfig(id = 1L, channelId = 42L, fieldNumber = 3, livePassword = "offline test")
+    MonitorConfig(id = 1L, channelId = 42L, fieldNumber = 2, livePassword = "offline test")
 
   private var cloudFails = false
   private var cloudRequests = 0
@@ -150,16 +150,34 @@ class LiveFirstRepositoryTest {
   @Test
   fun `no password or an unknown field means ThingSpeak only`() {
     fetch(monitor.copy(livePassword = ""))
-    fetch(monitor.copy(fieldNumber = 5))
+    fetch(monitor.copy(fieldNumber = 4))
     assertEquals(emptyList<Long>(), live.requests)
   }
 
   @Test
-  fun `field 2 is IG1 in nTorr and the monitor multiplier applies`() {
+  fun `fields 1 to 3 are IG1, PG1 and PG2 in Torr and the monitor multiplier applies`() {
     live.add(1, 0.7, 1.0)
-    val point = fetch(monitor.copy(fieldNumber = 2, multiplier = 2.0)).getOrThrow().latestPoint!!
-    assertEquals(10.0, point.rawValue, 1e-9)
-    assertEquals(20.0, point.scaledValue, 1e-9)
+    for ((field, torr) in listOf(1 to 1e-8, 2 to 1.0, 3 to 7e-4)) {
+      val point =
+        fetch(monitor.copy(fieldNumber = field, multiplier = 2.0)).getOrThrow().latestPoint!!
+      assertEquals(torr, point.rawValue, torr * 1e-9)
+      assertEquals(2 * torr, point.scaledValue, torr * 1e-9)
+    }
+  }
+
+  @Test
+  fun `one live request updates every gauge, for swiping between them`() {
+    live.add(1, 0.7, 1.0)
+    fetch()
+    live.add(2, 1.7, 3.0)
+    val snapshot = fetch().getOrThrow()
+    assertEquals(listOf(1, 2, 3), snapshot.fieldNumbers)
+    assertEquals(listOf(1e-8, 1e-8), snapshot.forField(1).points.map { it.rawValue })
+    assertEquals(listOf(7e-4, 7e-4), snapshot.forField(3).points.map { it.rawValue })
+    assertEquals("PG2", snapshot.forField(3).fieldLabel)
+    assertEquals(LiveStatus.LIVE, snapshot.forField(3).liveStatus)
+    assertEquals(3.0, snapshot.latestPoint!!.rawValue, 0.0)
+    assertEquals(listOf(0L, 1L), live.requests)
   }
 
   @Test

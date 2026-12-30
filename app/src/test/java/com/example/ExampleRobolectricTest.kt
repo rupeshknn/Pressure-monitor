@@ -2,6 +2,9 @@ package com.example
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -14,10 +17,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.ChannelSnapshot
+import com.example.data.FieldSeries
 import com.example.data.MonitorConfig
 import com.example.data.MonitorDatabase
 import com.example.data.PressurePoint
@@ -155,6 +160,74 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("window_chip_120").performClick()
     assertEquals(SampleWindow.LAST_120, selectedWindow)
+  }
+
+  @Test
+  fun `swiping the number card slides through the fields without moving the layout`() {
+    // PG1 is the monitor's own field and has an alert, which makes its page the fullest one.
+    val monitor =
+      MonitorConfig.defaultMonitor()
+        .copy(id = 1L, fieldNumber = 2, alertEnabled = true, alertThreshold = 1e-4)
+    fun series(field: Int, label: String, value: Double) =
+      FieldSeries(field, label, listOf(PressurePoint(1L, 1_700_000_000_000L, value, value)))
+    val fields =
+      listOf(series(1, "IG Pressure", 3.8e-8), series(2, "PG1", 9.4e-4), series(3, "PG2", 6.7e-4))
+    val snapshot =
+      ChannelSnapshot(
+        monitorId = 1L,
+        channelId = monitor.channelId,
+        channelName = "GaugeLogger",
+        fieldNumber = 2,
+        fieldLabel = "PG1",
+        multiplier = 1.0,
+        unitLabel = "torr",
+        latestPoint = fields[1].points.last(),
+        points = fields[1].points,
+        fetchedAtMillis = 1_700_000_000_000L,
+        fields = fields,
+      )
+    var state by
+      mutableStateOf(
+        MonitorUiState(
+          monitors = listOf(monitor),
+          activeMonitorId = 1L,
+          isStoreReady = true,
+          isLoading = false,
+          snapshot = snapshot,
+        ),
+      )
+    composeTestRule.setContent {
+      TorrMonitorTheme(dynamicColor = false) {
+        TorrMonitorScreen(
+          uiState = state,
+          onRefresh = {},
+          onToggleAutoRefresh = {},
+          onSelectWindow = {},
+          onViewField = { state = state.copy(viewedField = it) },
+        )
+      }
+    }
+    fun pagerHeight() =
+      composeTestRule.onNodeWithTag("hero_field_pager").fetchSemanticsNode().size.height
+
+    composeTestRule.onNodeWithTag("hero_value_text").assertTextEquals("9.40")
+    composeTestRule.onNodeWithTag("hero_alert_pill").assertIsDisplayed()
+    val height = pagerHeight()
+
+    composeTestRule.onNodeWithTag("hero_field_pager").performTouchInput { swipeLeft() }
+    composeTestRule.waitForIdle()
+    assertEquals(3, state.shownMonitor?.fieldNumber)
+    composeTestRule.onNodeWithTag("hero_value_text").assertTextEquals("6.70")
+    assertEquals(height, pagerHeight())
+
+    repeat(2) {
+      composeTestRule.onNodeWithTag("hero_field_pager").performTouchInput { swipeRight() }
+      composeTestRule.waitForIdle()
+    }
+    assertEquals(1, state.shownMonitor?.fieldNumber)
+    composeTestRule.onNodeWithTag("hero_value_text").assertTextEquals("3.80")
+    composeTestRule.onNodeWithText("IG Pressure · Field 1").assertIsDisplayed()
+    assertEquals(height, pagerHeight())
   }
 
   @Test

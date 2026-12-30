@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.ChannelSnapshot
+import com.example.data.FieldSeries
 import com.example.data.LiveStatus
 import com.example.data.MonitorConfig
 import com.example.data.MonitorRepository
@@ -411,6 +412,47 @@ class MonitorViewModelTest {
 
     screen.cancel()
     viewModel.toggleAutoRefresh()
+  }
+
+  @Test
+  fun `viewing another field keeps the monitor and its alert, and ends on switching monitors`() = runTest {
+    val fakeRepo =
+      object : MonitorRepository {
+        override suspend fun fetchChannelSnapshot(
+          monitor: MonitorConfig,
+          results: Int,
+        ): Result<ChannelSnapshot> {
+          val own = liveSnapshot(monitor, 1.0, 1_700_000_000_000L)
+          val fields = (1..3).map { FieldSeries(it, "Gauge $it", own.points) }
+          return Result.success(own.copy(fields = fields))
+        }
+      }
+    val viewModel =
+      MonitorViewModel(repository = fakeRepo, monitorStore = FakeMonitorStore(), startPolling = false)
+    advanceUntilIdle()
+    val id = viewModel.uiState.value.activeMonitor!!.id
+    viewModel.updateMonitorAlert(id, enabled = true, threshold = 2.0)
+    advanceUntilIdle()
+
+    viewModel.viewField(3)
+    viewModel.refreshNow()
+    advanceUntilIdle()
+    val state = viewModel.uiState.value
+    assertEquals(3, state.shownMonitor?.fieldNumber)
+    assertFalse(state.shownMonitor!!.hasActiveAlert)
+    assertEquals(1, state.activeMonitor?.fieldNumber)
+    assertTrue(state.activeMonitor!!.hasActiveAlert)
+
+    viewModel.viewField(7) // not on this channel
+    assertEquals(state.activeMonitor, viewModel.uiState.value.shownMonitor)
+
+    viewModel.viewField(3)
+    viewModel.addMonitor("Other", 777L, "", 2, 1.0, "torr")
+    advanceUntilIdle()
+    assertEquals(2, viewModel.uiState.value.shownMonitor?.fieldNumber)
+    viewModel.selectMonitor(id)
+    advanceUntilIdle()
+    assertEquals(1, viewModel.uiState.value.shownMonitor?.fieldNumber)
   }
 
   @Test

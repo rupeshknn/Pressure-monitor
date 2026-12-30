@@ -87,6 +87,14 @@ class ThingSpeakParserTest {
     assertEquals(2L, snapshot.points[1].entryId)
     assertEquals(18.0, snapshot.points[1].scaledValue, 1e-9)
     assertEquals(18.0, snapshot.latestPoint!!.scaledValue, 1e-9)
+
+    // Every field that is switched on comes along; the others are left out.
+    assertEquals(listOf(1, 3), snapshot.fieldNumbers)
+    assertEquals(snapshot, snapshot.forField(3))
+    val first = snapshot.forField(1)
+    assertEquals("Ignored", first.fieldLabel)
+    assertEquals(9990.0, first.latestPoint!!.scaledValue, 1e-9)
+    assertEquals(snapshot, snapshot.forField(5))
   }
 
   @Test
