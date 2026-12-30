@@ -1,0 +1,100 @@
+<resources>
+    <string name="app_name">Torr Monitor</string>
+    <string name="channel_badge_format">CH %1$d</string>
+    <string name="field_only_subtitle">Field %1$d</string>
+    <string name="field_scaled_subtitle">Field %1$d · ×%2$s</string>
+    <string name="field_named_subtitle">%1$s · Field %2$d</string>
+    <string name="field_named_scaled_subtitle">%1$s · F%2$d · ×%3$s</string>
+    <string name="plot_title">Value vs. Time</string>
+    <string name="plot_title_derivative">d/dt vs. Time</string>
+    <string name="plot_raw_unit_hint">Raw value</string>
+    <string name="option_derivative">Derivative</string>
+    <string name="option_smooth">Smooth</string>
+    <string name="option_log_scale">Log Y</string>
+    <string name="option_auto_y">Auto-Y</string>
+    <string name="action_reset_view">Reset</string>
+    <string name="cd_reset_view">Reset graph to default view</string>
+    <string name="points_suffix">%1$d pts</string>
+    <string name="updated_at_format">Updated %1$s</string>
+    <string name="relative_just_now">just now</string>
+    <string name="relative_seconds_ago">%1$ds ago</string>
+    <string name="relative_minutes_ago">%1$dm ago</string>
+    <string name="relative_hours_ago">%1$dh ago</string>
+    <string name="loading_channel_format">Connecting to ThingSpeak %1$d…</string>
+    <string name="empty_feed_title">No numeric Field %1$d readings yet</string>
+    <string name="empty_feed_subtitle">Waiting for channel %1$d to publish valid data.</string>
+    <string name="error_network_generic">Unable to reach ThingSpeak right now.</string>
+    <string name="action_retry">Retry</string>
+    <string name="cd_refresh">Refresh reading now</string>
+    <string name="cd_pause_auto_refresh">Pause auto-refresh</string>
+    <string name="cd_resume_auto_refresh">Resume 15-second auto-refresh</string>
+    <string name="cd_clear_selection">Clear selected plot point</string>
+    <string name="cd_open_drawer">Open monitors side panel</string>
+    <string name="cd_private_channel">Private channel with Read API key</string>
+    <string name="cd_toggle_api_key_visibility">Toggle Read API key visibility</string>
+    <string name="scrub_hint">Pinch X/Y to zoom · Drag to pan · Tap to inspect</string>
+    <string name="derivative_insufficient_title">Need at least 2 readings</string>
+    <string name="derivative_insufficient_subtitle">Collect more points to compute the time derivative.</string>
+    <string name="no_reading_placeholder">—</string>
+
+    <!-- Side panel (Gemini-style drawer) -->
+    <string name="drawer_new_monitor">New monitor</string>
+    <string name="drawer_section_monitors">Monitors</string>
+    <string name="drawer_empty_hint">No saved monitors yet. Tap New monitor above to add one.</string>
+    <string name="drawer_long_press_hint">Long-press a monitor to edit or delete</string>
+    <string name="drawer_action_edit">Edit</string>
+    <string name="drawer_action_duplicate">Duplicate</string>
+    <string name="drawer_action_delete">Delete</string>
+    <string name="drawer_action_copy_api_key">Copy Read API key</string>
+    <string name="cd_copy_read_api_key">Copy Read API key</string>
+    <string name="toast_api_key_copied">Read API key copied</string>
+    <string name="drawer_private_tag">Private</string>
+    <string name="drawer_public_tag">Public</string>
+
+    <!-- Monitor Editor Dialog -->
+    <string name="dialog_add_monitor_title">New monitor</string>
+    <string name="dialog_edit_monitor_title">Edit monitor</string>
+    <string name="label_monitor_name">Name (optional)</string>
+    <string name="placeholder_monitor_name">e.g. Main Chamber</string>
+    <string name="label_channel_id">Channel ID</string>
+    <string name="placeholder_channel_id">e.g. 3540733</string>
+    <string name="error_channel_id_invalid">Enter a valid numeric ThingSpeak channel ID</string>
+    <string name="label_read_api_key">Read API Key (optional)</string>
+    <string name="supporting_read_api_key">Leave blank for public channels</string>
+    <string name="label_field_number">ThingSpeak Field</string>
+    <string name="label_multiplier">Multiplier</string>
+    <string name="placeholder_multiplier">e.g. 1 or 1e8</string>
+    <string name="error_multiplier_invalid">Enter a non-zero number (e.g. 1, 1e8, 0.001)</string>
+    <string name="label_unit">Unit label (optional)</string>
+    <string name="placeholder_unit">e.g. torr, mbar, °C, V</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_add">Add</string>
+
+    <!-- Delete Confirmation & No Monitors Empty State -->
+    <string name="dialog_delete_title">Delete monitor?</string>
+    <string name="dialog_delete_body">Remove %1$s (Channel %2$d) and its saved settings from this device?</string>
+    <string name="empty_monitors_title">No monitors configured</string>
+    <string name="empty_monitors_body">Add a public or private ThingSpeak channel to start live monitoring.</string>
+    <string name="empty_monitors_cta">Add monitor</string>
+
+    <!-- Low-Pressure Threshold Notifications -->
+    <string name="notification_channel_name">Low-pressure alerts</string>
+    <string name="notification_channel_description">Alerts when a monitor reading drops below its configured threshold.</string>
+    <string name="notification_low_pressure_title">Low pressure · %1$s</string>
+    <string name="notification_low_pressure_body">Reading %1$s dropped below %2$s</string>
+    <string name="cd_alert_settings">Configure low-pressure threshold alert</string>
+    <string name="cd_alert_active_indicator">Low-pressure alert enabled</string>
+    <string name="dialog_alert_title">Low-pressure alert</string>
+    <string name="label_enable_low_pressure_alert">Notify when below threshold</string>
+    <string name="label_alert_threshold">Alert threshold</string>
+    <string name="placeholder_alert_threshold">e.g. 2.0e-8 or 1.5e-5</string>
+    <string name="error_alert_threshold_invalid">Enter a valid numeric threshold</string>
+    <string name="alert_current_reading_hint">Current reading: %1$s</string>
+    <string name="alert_behavior_note">Checks every 15s while open and every 15 min in the background. Alerts once each time pressure drops below the threshold.</string>
+    <string name="alert_permission_denied_message">Notifications are turned off for Torr Monitor. Enable them in system settings to receive threshold alerts.</string>
+    <string name="action_open_notification_settings">Settings</string>
+    <string name="hero_alert_armed_format">Alert &lt; %1$s</string>
+    <string name="hero_alert_triggered_format">Below alert · &lt; %1$s</string>
+    <string name="section_low_pressure_alert">Low-pressure notification</string>
+</resources>

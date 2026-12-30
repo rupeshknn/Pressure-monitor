@@ -1,0 +1,6 @@
+{
+  "name": "Torr Monitor",
+  "description": "Multi-channel ThingSpeak monitor with private Read API key support, custom field/multiplier/unit settings, local storage, and a slide-out side panel.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

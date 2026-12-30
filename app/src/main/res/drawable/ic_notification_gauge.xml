@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Monochrome gauge outline for Android status bar notification icon -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,3A9,9 0 1,0 12,21A9,9 0 1,0 12,3Z"
+        android:strokeWidth="2.0"
+        android:strokeColor="#FFFFFF" />
+    <!-- Tick marks -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,5.5L12,7.2M6.8,12L8.4,12M15.6,12L17.2,12"
+        android:strokeWidth="1.6"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Needle pointing toward low-pressure left side -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,13L8.2,8.8"
+        android:strokeWidth="2.0"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Center hub -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,11.2A1.8,1.8 0 1,0 12,14.8A1.8,1.8 0 1,0 12,11.2Z" />
+</vector>
