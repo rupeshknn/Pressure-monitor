@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The gauge PC serves its live readings over plain HTTP. Its address can change and this file
+     cannot list address ranges, so LiveGauge.addressFromStatus limits HTTP to private addresses. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">thingspeak.com</domain>
+    </domain-config>
+</network-security-config>

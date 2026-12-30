@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.ChannelSnapshot
+import com.example.data.LiveStatus
 import com.example.data.MonitorConfig
 import com.example.data.MonitorRepository
 import com.example.data.MonitorStore
@@ -14,9 +15,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -24,6 +28,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -335,4 +340,105 @@ class MonitorViewModelTest {
       assertEquals(2, notifications.size)
       assertEquals(1.9 to 2.0, notifications.last())
     }
+
+  private fun liveSnapshot(monitor: MonitorConfig, value: Double, atMillis: Long): ChannelSnapshot {
+    val point = PressurePoint(atMillis, atMillis, value, value)
+    return ChannelSnapshot(
+      monitorId = monitor.id,
+      channelId = monitor.channelId,
+      channelName = "Channel",
+      fieldNumber = monitor.fieldNumber,
+      fieldLabel = "Field 1",
+      multiplier = monitor.multiplier,
+      unitLabel = monitor.unitLabel,
+      latestPoint = point,
+      points = listOf(point),
+      fetchedAtMillis = atMillis,
+      liveStatus = LiveStatus.LIVE,
+    )
+  }
+
+  @Test
+  fun `live data refreshes every second only while on screen and alerts keep their pace`() = runTest {
+    var fetches = 0
+    var value = 3.0
+    val notified = mutableListOf<Double>()
+    val fakeRepo =
+      object : MonitorRepository {
+        override suspend fun fetchChannelSnapshot(
+          monitor: MonitorConfig,
+          results: Int,
+        ): Result<ChannelSnapshot> {
+          fetches++
+          return Result.success(liveSnapshot(monitor, value, 1_700_000_000_000L + fetches * 1_000L))
+        }
+      }
+    val fakeNotifier =
+      object : PressureAlertNotifier {
+        override fun notifyLowPressure(monitor: MonitorConfig, currentValue: Double, threshold: Double) {
+          notified += currentValue
+        }
+
+        override fun syncBackgroundWorker(hasAnyActiveAlerts: Boolean) {}
+      }
+    val viewModel =
+      MonitorViewModel(repository = fakeRepo, monitorStore = FakeMonitorStore(), alertNotifier = fakeNotifier)
+    runCurrent()
+    assertEquals(1, fetches)
+
+    // Nobody is looking: the normal 15 s interval applies.
+    advanceTimeBy(14_000L)
+    runCurrent()
+    assertEquals(1, fetches)
+
+    val screen = launch { viewModel.uiState.collect {} }
+    runCurrent()
+    val before = fetches
+    advanceTimeBy(5_000L)
+    runCurrent()
+    assertEquals(before + 5, fetches)
+    assertFalse(viewModel.uiState.value.isRefreshing)
+
+    // Noise around the threshold, every second for 30 s: at most one alert per 15 s.
+    viewModel.updateMonitorAlert(viewModel.uiState.value.activeMonitor!!.id, true, 2.0)
+    runCurrent()
+    repeat(30) {
+      value = if (value > 2.0) 1.0 else 3.0
+      advanceTimeBy(1_000L)
+      runCurrent()
+    }
+    assertTrue("alerts: $notified", notified.size in 1..2)
+
+    screen.cancel()
+    viewModel.toggleAutoRefresh()
+  }
+
+  @Test
+  fun `live password is shared by all monitors on the channel`() = runTest {
+    val fakeRepo =
+      object : MonitorRepository {
+        override suspend fun fetchChannelSnapshot(
+          monitor: MonitorConfig,
+          results: Int,
+        ): Result<ChannelSnapshot> = Result.success(liveSnapshot(monitor, 1.0, 1_700_000_000_000L))
+      }
+    val viewModel =
+      MonitorViewModel(repository = fakeRepo, monitorStore = FakeMonitorStore(), startPolling = false)
+    advanceUntilIdle()
+    fun add(channelId: Long, field: Int) {
+      viewModel.addMonitor("", channelId, "", field, 1.0, "torr")
+      advanceUntilIdle()
+    }
+    fun passwords() = viewModel.uiState.value.monitors.map { it.livePassword }
+
+    add(ThingSpeakConfig.DEFAULT_CHANNEL_ID, 3)
+    add(777L, 1)
+    val first = viewModel.uiState.value.monitors.first()
+    viewModel.updateMonitor(first.copy(livePassword = "offline test"))
+    advanceUntilIdle()
+    assertEquals(listOf("offline test", "offline test", ""), passwords())
+
+    add(ThingSpeakConfig.DEFAULT_CHANNEL_ID, 4)
+    assertEquals(listOf("offline test", "offline test", "", "offline test"), passwords())
+  }
 }

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -272,14 +273,16 @@ class ExampleRobolectricTest {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     assertEquals("MY_SECRET_READ_KEY", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
 
-    composeTestRule.onNodeWithTag("input_field_3").performClick()
-    composeTestRule.onNodeWithTag("input_unit_label").performTextInput("torr")
-    composeTestRule.onNodeWithTag("dialog_save_monitor_button").performClick()
+    composeTestRule.onNodeWithTag("input_live_password").performTextInput("offline test password")
+    composeTestRule.onNodeWithTag("input_field_3").performScrollTo().performClick()
+    composeTestRule.onNodeWithTag("input_unit_label").performScrollTo().performTextInput("torr")
+    composeTestRule.onNodeWithTag("dialog_save_monitor_button").performScrollTo().performClick()
 
     assertNotNull(submitted)
     assertEquals("Ion Gauge 2", submitted!!.name)
     assertEquals(888999L, submitted!!.channelId)
     assertEquals("MY_SECRET_READ_KEY", submitted!!.readApiKey)
+    assertEquals("offline test password", submitted!!.livePassword)
     assertEquals(3, submitted!!.fieldNumber)
     assertEquals("torr", submitted!!.unitLabel)
   }
@@ -425,7 +428,11 @@ class ExampleRobolectricTest {
 
       val migratedRoomDb =
         Room.databaseBuilder(context, MonitorDatabase::class.java, dbName)
-          .addMigrations(MonitorDatabase.MIGRATION_1_2, MonitorDatabase.MIGRATION_2_3)
+          .addMigrations(
+            MonitorDatabase.MIGRATION_1_2,
+            MonitorDatabase.MIGRATION_2_3,
+            MonitorDatabase.MIGRATION_3_4,
+          )
           .allowMainThreadQueries()
           .build()
       try {
@@ -438,6 +445,12 @@ class ExampleRobolectricTest {
         assertEquals(1.0, row1.multiplier, 1e-12)
         assertEquals("torr", row1.unitLabel)
         assertEquals(1.5e-8, row1.alertThreshold ?: 0.0, 1e-16)
+        assertEquals("", row1.livePassword)
+        store.updateMonitor(row1.copy(livePassword = " kept as typed "))
+        assertEquals(
+          " kept as typed ",
+          store.observeMonitors().first().first { it.id == 1L }.livePassword,
+        )
 
         // Row 2: legacy 3540733 with float jitter & NULL alertThreshold -> converted, NULL preserved
         val row2 = rows.getValue(2L)

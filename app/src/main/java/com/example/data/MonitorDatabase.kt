@@ -28,6 +28,7 @@ data class MonitorEntity(
   val createdAtMillis: Long,
   val alertEnabled: Boolean = false,
   val alertThreshold: Double? = null,
+  val livePassword: String = "",
 )
 
 @Entity(tableName = "app_meta")
@@ -48,6 +49,7 @@ fun MonitorEntity.toDomain(): MonitorConfig =
     createdAtMillis = createdAtMillis,
     alertEnabled = alertEnabled,
     alertThreshold = alertThreshold?.takeIf { it.isFinite() },
+    livePassword = livePassword,
   )
 
 fun MonitorConfig.toEntity(): MonitorEntity =
@@ -62,6 +64,7 @@ fun MonitorConfig.toEntity(): MonitorEntity =
     createdAtMillis = if (createdAtMillis > 0L) createdAtMillis else System.currentTimeMillis(),
     alertEnabled = alertEnabled && alertThreshold != null && alertThreshold.isFinite(),
     alertThreshold = alertThreshold?.takeIf { it.isFinite() },
+    livePassword = livePassword,
   )
 
 @Dao
@@ -93,7 +96,7 @@ interface MonitorDao {
 
 @Database(
   entities = [MonitorEntity::class, AppMetaEntity::class],
-  version = 3,
+  version = 4,
   exportSchema = false,
 )
 abstract class MonitorDatabase : RoomDatabase() {
@@ -128,6 +131,13 @@ abstract class MonitorDatabase : RoomDatabase() {
         }
       }
 
+    val MIGRATION_3_4: Migration =
+      object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE monitors ADD COLUMN livePassword TEXT NOT NULL DEFAULT ''")
+        }
+      }
+
     @Volatile private var instance: MonitorDatabase? = null
 
     fun getInstance(context: Context): MonitorDatabase {
@@ -139,7 +149,7 @@ abstract class MonitorDatabase : RoomDatabase() {
                 MonitorDatabase::class.java,
                 "torr_monitor.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
               .build()
               .also { instance = it }
         }

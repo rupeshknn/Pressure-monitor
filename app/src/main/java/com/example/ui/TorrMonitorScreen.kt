@@ -86,6 +86,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.data.ChannelSnapshot
 import com.example.data.DataViewport
+import com.example.data.LiveStatus
 import com.example.data.MonitorConfig
 import com.example.data.PlotSeriesProcessor
 import com.example.data.SampleWindow
@@ -126,6 +127,7 @@ fun TorrMonitorRoute(
         unitLabel = form.unitLabel,
         alertEnabled = form.alertEnabled,
         alertThreshold = form.alertThreshold,
+        livePassword = form.livePassword,
       )
     },
     onUpdateMonitor = { form ->
@@ -142,6 +144,7 @@ fun TorrMonitorRoute(
           createdAtMillis = form.createdAtMillis,
           alertEnabled = form.alertEnabled,
           alertThreshold = form.alertThreshold,
+          livePassword = form.livePassword,
         ),
       )
     },
@@ -613,11 +616,34 @@ private fun HeroReadoutCard(
       modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Text(
-        text = subtitleText,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = subtitleText,
+          style = MaterialTheme.typography.labelLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        when (snapshot?.liveStatus) {
+          LiveStatus.LIVE ->
+            Text(
+              text = stringResource(R.string.live_badge),
+              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.testTag("live_badge"),
+            )
+          LiveStatus.WRONG_PASSWORD ->
+            Text(
+              text = stringResource(R.string.live_wrong_password),
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.error,
+              modifier = Modifier.testTag("live_wrong_password"),
+            )
+          else -> Unit
+        }
+      }
 
       Column(
         modifier = Modifier.fillMaxWidth(),

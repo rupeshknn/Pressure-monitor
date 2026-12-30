@@ -61,6 +61,11 @@
     <string name="error_channel_id_invalid">Enter a valid numeric ThingSpeak channel ID</string>
     <string name="label_read_api_key">Read API Key (optional)</string>
     <string name="supporting_read_api_key">Leave blank for public channels</string>
+    <string name="label_live_password">Live password (optional)</string>
+    <string name="supporting_live_password">One reading per second on the lab network. Used for every monitor on this channel.</string>
+    <string name="cd_toggle_live_password_visibility">Toggle live password visibility</string>
+    <string name="live_badge">● Live</string>
+    <string name="live_wrong_password">Live password not accepted</string>
     <string name="label_field_number">ThingSpeak Field</string>
     <string name="label_multiplier">Multiplier</string>
     <string name="placeholder_multiplier">e.g. 1 or 1e8</string>

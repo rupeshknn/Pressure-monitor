@@ -99,6 +99,10 @@ object ThingSpeakParser {
       latestPoint = parsedPoints.lastOrNull(),
       points = parsedPoints,
       fetchedAtMillis = fetchedAtMillis,
+      liveAddress =
+        LiveGauge.addressFromStatus(
+          response.feeds?.lastOrNull { !it.status.isNullOrBlank() }?.status,
+        ),
     )
   }
 

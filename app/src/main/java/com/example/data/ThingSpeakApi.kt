@@ -53,6 +53,7 @@ data class ThingSpeakFeedDto(
   val field6: String? = null,
   val field7: String? = null,
   val field8: String? = null,
+  val status: String? = null,
 ) {
   fun fieldValue(fieldNumber: Int): String? =
     when (fieldNumber) {
@@ -74,5 +75,6 @@ interface ThingSpeakApi {
     @Path("channelId") channelId: Long,
     @Query("results") results: Int,
     @Query("api_key") apiKey: String? = null,
+    @Query("status") includeStatus: Boolean = true,
   ): ThingSpeakFeedResponse
 }

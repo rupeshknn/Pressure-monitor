@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.ChannelSnapshot
+import com.example.data.LiveFirstRepository
+import com.example.data.LiveGauge
+import com.example.data.LiveStatus
 import com.example.data.MonitorConfig
 import com.example.data.MonitorDatabase
 import com.example.data.MonitorRepository
@@ -12,7 +15,6 @@ import com.example.data.MonitorStore
 import com.example.data.RoomMonitorStore
 import com.example.data.SampleWindow
 import com.example.data.ThingSpeakConfig
-import com.example.data.ThingSpeakRepository
 import com.example.notifications.AndroidPressureAlertNotifier
 import com.example.notifications.NoOpPressureAlertNotifier
 import com.example.notifications.PressureAlertNotifier
@@ -22,9 +24,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class MonitorUiState(
   val monitors: List<MonitorConfig> = emptyList(),
@@ -39,6 +43,9 @@ data class MonitorUiState(
 ) {
   val activeMonitor: MonitorConfig?
     get() = monitors.firstOrNull { it.id == activeMonitorId }
+
+  val isLive: Boolean
+    get() = snapshot?.liveStatus == LiveStatus.LIVE
 }
 
 class MonitorViewModel(
@@ -56,6 +63,7 @@ class MonitorViewModel(
   private var activeFetchJob: Job? = null
   private var pendingSelectMonitorId: Long? = null
   private var lastFetchedSignature: FetchSignature? = null
+  private var lastLiveAlertCheck: Pair<Long, Long>? = null // monitor id, time in ms
 
   private data class FetchSignature(
     val id: Long,
@@ -64,6 +72,7 @@ class MonitorViewModel(
     val fieldNumber: Int,
     val multiplier: Double,
     val unitLabel: String,
+    val livePassword: String,
   )
 
   init {
@@ -169,6 +178,7 @@ class MonitorViewModel(
     unitLabel: String,
     alertEnabled: Boolean = false,
     alertThreshold: Double? = null,
+    livePassword: String = "",
   ) {
     viewModelScope.launch {
       val sanitizedThreshold = alertThreshold?.takeIf { it.isFinite() }
@@ -186,6 +196,11 @@ class MonitorViewModel(
           createdAtMillis = System.currentTimeMillis(),
           alertEnabled = alertEnabled && sanitizedThreshold != null,
           alertThreshold = sanitizedThreshold,
+          // One password per channel: a new monitor picks up the one already saved.
+          livePassword =
+            livePassword.ifBlank {
+              _uiState.value.monitors.firstOrNull { it.channelId == channelId }?.livePassword.orEmpty()
+            },
         )
       val insertedId = monitorStore.insertMonitor(config)
       pendingSelectMonitorId = insertedId
@@ -210,6 +225,11 @@ class MonitorViewModel(
         monitorStore.setAlertTriggered(config.id, false)
       }
       monitorStore.updateMonitor(config)
+      if (previous != null && previous.livePassword != config.livePassword) {
+        _uiState.value.monitors
+          .filter { it.id != config.id && it.channelId == config.channelId }
+          .forEach { monitorStore.updateMonitor(it.copy(livePassword = config.livePassword)) }
+      }
       val currentSnapshot = _uiState.value.snapshot
       if (alertSettingsChanged && currentSnapshot != null && currentSnapshot.monitorId == config.id) {
         evaluateAndNotifyAlert(config, currentSnapshot)
@@ -269,7 +289,7 @@ class MonitorViewModel(
           if (state.activeMonitorId != monitor.id) return@update state
           state.copy(
             isLoading = state.snapshot == null,
-            isRefreshing = true,
+            isRefreshing = !state.isLive, // once a second would only make the button flicker
           )
         }
         val result = repository.fetchChannelSnapshot(monitor = monitor, results = window.count)
@@ -286,7 +306,7 @@ class MonitorViewModel(
             }
             val latestMonitorConfig =
               _uiState.value.monitors.firstOrNull { it.id == monitor.id } ?: monitor
-            evaluateAndNotifyAlert(latestMonitorConfig, snapshot)
+            if (isAlertCheckDue(snapshot)) evaluateAndNotifyAlert(latestMonitorConfig, snapshot)
           },
           onFailure = { throwable ->
             _uiState.update { state ->
@@ -300,6 +320,20 @@ class MonitorViewModel(
           },
         )
       }
+  }
+
+  /** Live readings keep the usual alert pace, so noise around the threshold cannot alert every second. */
+  private fun isAlertCheckDue(snapshot: ChannelSnapshot): Boolean {
+    if (snapshot.liveStatus != LiveStatus.LIVE) return true
+    val last = lastLiveAlertCheck
+    if (last != null &&
+      last.first == snapshot.monitorId &&
+      snapshot.fetchedAtMillis - last.second in 0 until pollIntervalMs
+    ) {
+      return false
+    }
+    lastLiveAlertCheck = snapshot.monitorId to snapshot.fetchedAtMillis
+    return true
   }
 
   private suspend fun evaluateAndNotifyAlert(
@@ -352,7 +386,12 @@ class MonitorViewModel(
     pollingJob =
       viewModelScope.launch {
         while (isActive) {
-          delay(pollIntervalMs)
+          // Every second while live data is on screen, otherwise at the normal interval.
+          withTimeoutOrNull(pollIntervalMs) {
+            _uiState.first { it.isLive }
+            delay(LiveGauge.POLL_INTERVAL_MS)
+            _uiState.subscriptionCount.first { it > 0 }
+          }
           if (_uiState.value.isAutoRefreshEnabled && _uiState.value.activeMonitor != null) {
             refreshNow()
           }
@@ -368,6 +407,7 @@ class MonitorViewModel(
       fieldNumber = fieldNumber,
       multiplier = multiplier,
       unitLabel = unitLabel,
+      livePassword = livePassword,
     )
 
   companion object {
@@ -381,7 +421,7 @@ class MonitorViewModel(
           val database = MonitorDatabase.getInstance(appContext)
           val store = RoomMonitorStore(database.monitorDao())
           return MonitorViewModel(
-            repository = ThingSpeakRepository(),
+            repository = LiveFirstRepository(),
             monitorStore = store,
             alertNotifier = AndroidPressureAlertNotifier(appContext),
           ) as T

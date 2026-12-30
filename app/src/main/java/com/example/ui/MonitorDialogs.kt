@@ -94,6 +94,7 @@ data class MonitorFormSubmission(
   val createdAtMillis: Long,
   val alertEnabled: Boolean = false,
   val alertThreshold: Double? = null,
+  val livePassword: String = "",
 )
 
 @Composable
@@ -112,6 +113,9 @@ fun MonitorEditorDialog(
   var readApiKeyInput by
     remember(initialMonitor) { mutableStateOf(initialMonitor?.readApiKey.orEmpty()) }
   var showApiKey by remember { mutableStateOf(false) }
+  var livePasswordInput by
+    remember(initialMonitor) { mutableStateOf(initialMonitor?.livePassword.orEmpty()) }
+  var showLivePassword by remember { mutableStateOf(false) }
   var justCopiedKey by remember { mutableStateOf(false) }
   val context = LocalContext.current
 
@@ -258,6 +262,29 @@ fun MonitorEditorDialog(
             }
           },
           modifier = Modifier.fillMaxWidth().testTag("input_read_api_key"),
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        OutlinedTextField(
+          value = livePasswordInput,
+          onValueChange = { livePasswordInput = it },
+          label = { Text(stringResource(R.string.label_live_password)) },
+          supportingText = { Text(stringResource(R.string.supporting_live_password)) },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+          visualTransformation =
+            if (showLivePassword) VisualTransformation.None else PasswordVisualTransformation(),
+          trailingIcon = {
+            IconButton(onClick = { showLivePassword = !showLivePassword }) {
+              Icon(
+                imageVector =
+                  if (showLivePassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                contentDescription = stringResource(R.string.cd_toggle_live_password_visibility),
+              )
+            }
+          },
+          modifier = Modifier.fillMaxWidth().testTag("input_live_password"),
         )
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -453,6 +480,7 @@ fun MonitorEditorDialog(
                     createdAtMillis = initialMonitor?.createdAtMillis ?: System.currentTimeMillis(),
                     alertEnabled = alertEnabled,
                     alertThreshold = parsedThreshold,
+                    livePassword = livePasswordInput,
                   ),
                 )
               }

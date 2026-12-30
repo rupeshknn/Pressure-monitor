@@ -22,6 +22,8 @@ data class MonitorConfig(
   val createdAtMillis: Long = 0L,
   val alertEnabled: Boolean = false,
   val alertThreshold: Double? = null,
+  /** Password for the gauge PC's live data; blank = ThingSpeak only. */
+  val livePassword: String = "",
 ) {
   val isPrivate: Boolean
     get() = readApiKey.isNotBlank()
@@ -67,6 +69,13 @@ data class PressurePoint(
   val scaledValue: Double,
 )
 
+enum class LiveStatus {
+  /** Reading ThingSpeak: live is not set up, or the gauge PC is out of reach. */
+  OFF,
+  LIVE,
+  WRONG_PASSWORD,
+}
+
 data class ChannelSnapshot(
   val monitorId: Long,
   val channelId: Long,
@@ -78,4 +87,7 @@ data class ChannelSnapshot(
   val latestPoint: PressurePoint?,
   val points: List<PressurePoint>,
   val fetchedAtMillis: Long,
+  /** host:port of the gauge PC, when the channel's status text gives one. */
+  val liveAddress: String? = null,
+  val liveStatus: LiveStatus = LiveStatus.OFF,
 )
